@@ -27,6 +27,8 @@ import {
 import { PortfolioSparkline } from './PortfolioSparkline'
 import { GoldVenueDetails } from './GoldVenueDetails'
 import { OptionHistory } from './OptionHistory'
+import { OptionAnalytics } from './OptionAnalytics'
+import { optionHref, optionContract } from './lib/option-analytics'
 import { CryptoRealizedHistory } from './CryptoRealizedHistory'
 import { RiskPage } from './RiskPage'
 import { ReportsPage } from './ReportsPage'
@@ -1451,7 +1453,7 @@ function Dashboard({ session }: { session: Session }) {
     }
   }), [positions, total])
   const holdingColumns = useMemo<ColDef<HoldingGridRow>[]>(() => [
-    { field: 'asset', headerName: 'Asset', minWidth: 110, pinned: 'left', filter: 'agTextColumnFilter', cellRenderer: ({ data }: { data?: HoldingGridRow }) => data ? <span className="grid-asset"><strong><TickerThesis symbol={data.asset} /></strong><small>{data.name}</small></span> : null },
+    { field: 'asset', headerName: 'Asset', minWidth: 110, pinned: 'left', filter: 'agTextColumnFilter', cellRenderer: ({ data }: { data?: HoldingGridRow }) => data ? <span className="grid-asset"><strong>{optionContract(data.asset) ? <a className="ticker-thesis-link" href={optionHref(data.asset)} onClick={(event) => event.stopPropagation()}>{data.asset}</a> : <TickerThesis symbol={data.asset} />}</strong><small>{data.name}</small></span> : null },
     { field: 'account', headerName: 'Account', minWidth: 170, flex: 1, filter: 'agTextColumnFilter', cellRenderer: ({ data }: { data?: HoldingGridRow }) => data ? <span className="grid-asset"><strong>{data.account}</strong><small>{data.institution}</small></span> : null },
     { field: 'assetClass', headerName: 'Class', minWidth: 120, filter: 'agTextColumnFilter' },
     { field: 'quantity', headerName: 'Quantity', minWidth: 115, filter: 'agNumberColumnFilter', valueFormatter: ({ value }) => formatAmount(Number(value)) },
@@ -1539,7 +1541,7 @@ function Dashboard({ session }: { session: Session }) {
         {priceSaveStatus && <p className="asset-prices-note" role="status">{priceSaveStatus}</p>}
         {(livePriceDelayed || stockPriceDelayed) && <p className="asset-prices-note" role="status">{livePriceDelayed ? 'Crypto feed delayed. ' : ''}{stockPriceDelayed ? `${stockPriceError || 'Stock feed delayed.'} ` : ''}Last available prices remain below.</p>}
         {fxError && <p className="asset-prices-note" role="status">{fxError}</p>}
-        <div className="asset-price-sections">{assetPriceSections.map((section) => <section key={section.category} aria-label={`${section.category} prices`}><h3>{section.category}{section.category === 'Options' && <small>USD / contract</small>}{section.category === 'Equities' && <small>{stockPriceDelayed ? 'delayed' : lastStockPriceAt ? `fetched ${lastStockPriceAt.toLocaleTimeString()}` : 'fetching…'}</small>}{section.category === 'Other' && fxQuote && <small>FX · ECB {fxQuote.date}</small>}</h3><div className="asset-prices-list">{section.rows.map((row) => <article key={row.id} className="asset-price-row"><strong><TickerThesis symbol={row.symbol}>{row.symbol === 'INR' ? 'USD/INR' : row.symbol}</TickerThesis></strong><b>{row.symbol === 'INR' ? Number.isFinite(row.price) && row.price > 0 ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1 / row.price) : 'Unavailable' : formatUnitPrice(row.price)}</b></article>)}</div></section>)}{!visibleAssetPriceRows.length && <p>No matching assets.</p>}</div>
+        <div className="asset-price-sections">{assetPriceSections.map((section) => <section key={section.category} aria-label={`${section.category} prices`}><h3>{section.category}{section.category === 'Options' && <small>Saved USD / contract · open for latest fetched quote</small>}{section.category === 'Equities' && <small>{stockPriceDelayed ? 'delayed' : lastStockPriceAt ? `fetched ${lastStockPriceAt.toLocaleTimeString()}` : 'fetching…'}</small>}{section.category === 'Other' && fxQuote && <small>FX · ECB {fxQuote.date}</small>}</h3><div className="asset-prices-list">{section.rows.map((row) => <article key={row.id} className="asset-price-row"><strong>{row.category === 'Options' ? <a className="ticker-thesis-link" href={optionHref(row.symbol)} onClick={() => setShowPrices(false)}>{row.symbol}</a> : <TickerThesis symbol={row.symbol}>{row.symbol === 'INR' ? 'USD/INR' : row.symbol}</TickerThesis>}</strong><b>{row.symbol === 'INR' ? Number.isFinite(row.price) && row.price > 0 ? new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1 / row.price) : 'Unavailable' : formatUnitPrice(row.price)}</b></article>)}</div></section>)}{!visibleAssetPriceRows.length && <p>No matching assets.</p>}</div>
         <p className="asset-prices-note">{assetPriceRows.length} symbols</p>
       </dialog>
 
@@ -1624,6 +1626,7 @@ function Dashboard({ session }: { session: Session }) {
                   <div className={`stock-price-status ${stockPriceDelayed ? 'delayed' : ''}`} role="status"><span>{stockPriceError || (lastStockPriceAt ? `Prices fetched ${lastStockPriceAt.toLocaleTimeString()} · refresh every 1m` : 'Fetching stock prices…')}</span><button type="button" disabled={priceRefreshBusy || loading} onClick={() => void refreshDisplayedPrices()}>{priceRefreshBusy ? 'Updating…' : 'Update prices'}</button></div>
                   <div className="equity-grid"><AgGridReact<EquityGridRow> theme={portfolioGridTheme} rowData={equityGridRows} columnDefs={equityColumns} defaultColDef={{ sortable: true, resizable: true, suppressHeaderFilterButton: compactStocks }} getRowId={({ data }) => data.symbol} rowHeight={32} headerHeight={28} onRowClicked={({ data }) => data && setExpandedEquity(data.symbol)} /></div>
                   <div className="equity-footer"><span>{equityExposure.length} securities · {formatMoney(stockCostBasis)} known cost</span><span>{brokerageTransactions.length ? 'Realized P/L from XTB history' : 'Realized P/L unavailable'}</span></div>
+                  <OptionAnalytics positions={positions} loading={loading} />
                   <OptionHistory transactions={brokerageTransactions} />
                   {expandedEquity && (() => {
                     const asset = equityExposure.find((item) => item.symbol === expandedEquity)
@@ -1745,7 +1748,7 @@ function Dashboard({ session }: { session: Session }) {
             <section className="panel holdings-panel">
               <div className="table-tools"><label><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search assets or accounts" /></label><span>{filteredPositions.length} positions · click headers to sort</span></div>
               {positions.length ? (
-                <div className="holdings-grid"><AgGridReact<HoldingGridRow> theme={portfolioGridTheme} rowData={holdingGridRows} columnDefs={holdingColumns} defaultColDef={{ sortable: true, resizable: true, floatingFilter: true }} quickFilterText={search} getRowId={({ data }) => data.id} rowHeight={36} headerHeight={30} floatingFiltersHeight={28} /></div>
+                <div className="holdings-grid"><AgGridReact<HoldingGridRow> theme={portfolioGridTheme} rowData={holdingGridRows} columnDefs={holdingColumns} defaultColDef={{ sortable: true, resizable: true, floatingFilter: true }} quickFilterText={search} getRowId={({ data }) => data.id} rowHeight={36} headerHeight={30} floatingFiltersHeight={28} onRowClicked={({ data }) => { if (data && optionContract(data.asset)) window.location.hash = optionHref(data.asset) }} /></div>
               ) : <EmptyState onAdd={() => setShowHoldingForm(true)} />}
             </section>
           )}
@@ -1763,6 +1766,7 @@ function Dashboard({ session }: { session: Session }) {
         </div>
       </main>
       {showHoldingForm && <HoldingForm accounts={accounts} onClose={() => setShowHoldingForm(false)} onSaved={load} />}
+      <OptionAnalytics key={`options:${session.user.id}`} detailOnly positions={positions} loading={loading} />
       <ThesisRouter key={`thesis:${session.user.id}`} session={session} />
       <PortfolioChat key={session.user.id} session={session} goalsHost={goalsHost} />
     </div>

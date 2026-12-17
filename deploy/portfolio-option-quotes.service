@@ -1,0 +1,12 @@
+[Unit]
+Description=Fetch private portfolio option last trades
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/username/telegram-codex/workspace/portfolio
+ExecStart=/usr/bin/python3 scripts/sync-option-quotes.py --key-file /home/username/portfolio/.env
+TimeoutStartSec=240
+UMask=0077
+NoNewPrivileges=true

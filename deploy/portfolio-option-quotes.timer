@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh portfolio option quotes during US market hours
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 13..22:05,20,35,50:00 UTC
+AccuracySec=30s
+Persistent=false
+Unit=portfolio-option-quotes.service
+
+[Install]
+WantedBy=timers.target
