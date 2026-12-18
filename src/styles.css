@@ -790,3 +790,21 @@ td > small { display: block; color: #626e77; font-size: 8px; margin-top: 2px; ma
 .gold-venue-table small { display: block; margin-top: 3px; font-size: 8px; }
 .gold-venue-label small { white-space: normal; overflow-wrap: anywhere; }
 .gold-venue-table .gold-venue-pnl small { color: inherit; }
+
+.month-selector .month-summary-trigger{display:flex;justify-content:center;align-items:center;gap:5px;width:auto;border:0;background:transparent;color:#bfc8cc;font:500 9px var(--font-ui);text-decoration:underline;text-decoration-color:#536068;text-underline-offset:3px;cursor:pointer}
+.card-activity-summary small{color:#7b8991;font-size:8px;line-height:1.35}
+.card-month-dialog{width:min(690px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:85dvh;margin:auto;padding:12px;border:1px solid #394850;border-radius:9px;background:#10171c;color:#d6e0e3;font:11px var(--font-ui);overflow:auto}
+.card-month-dialog::backdrop{background:#000b}
+.card-month-dialog header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.card-month-dialog h2{margin:0;font-size:15px}
+.card-month-dialog header p{margin:5px 0;color:#94a2aa;font-size:10px}
+.card-month-dialog button{padding:5px 7px;border:1px solid #394850;border-radius:5px;background:#18232c;color:inherit;font:inherit;cursor:pointer}
+.card-month-note{margin:8px 0;color:#94a2aa;font-size:10px;line-height:1.6}
+.card-month-scroll{overflow:auto}
+.card-month-dialog table{width:100%;min-width:520px;border-collapse:collapse;white-space:nowrap;font-size:10px}
+.card-month-dialog th,.card-month-dialog td{padding:7px 6px;text-align:right;border-bottom:1px solid #29343c}
+.card-month-dialog th{color:#94a2aa;font-size:9px;font-weight:500}
+.card-month-dialog th:first-child,.card-month-dialog td:first-child{text-align:left}
+.card-month-dialog td small{display:block;color:#94a2aa;font-size:9px;margin-top:3px}
+.card-month-dialog .card-month-select{border:0;background:transparent;padding:3px 0;color:#b9daca;text-decoration:underline;text-underline-offset:3px}
+.card-month-dialog .card-month-select[aria-pressed=true]{color:#80d2b2;font-weight:600}

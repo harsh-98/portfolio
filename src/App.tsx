@@ -179,6 +179,10 @@ function spendCashback(transaction: SpendTransaction) {
   return Number.isFinite(value) ? value : 0
 }
 
+function usdCashbackEarned(transaction: SpendTransaction) {
+  return String(transaction.metadata?.cashback_currency || '').trim().toUpperCase() === 'USD' ? spendCashback(transaction) : 0
+}
+
 function spendTransactionUrl(transaction: SpendTransaction) {
   const metadata = transaction.metadata || {}
   const explicitUrl = String(metadata.explorer_url || metadata.transaction_url || '')
@@ -654,6 +658,7 @@ function Dashboard({ session }: { session: Session }) {
     query.addEventListener('change', update)
     return () => query.removeEventListener('change', update)
   }, [])
+  const cardMonthDialogRef = useRef<HTMLDialogElement | null>(null)
   const [spendMonth, setSpendMonth] = useState(new Date().toISOString().slice(0, 7))
   const [selectedCardSources, setSelectedCardSources] = useState(['ether.fi', 'kast', 'ethena'])
   const [selectedActivityTypes, setSelectedActivityTypes] = useState(['purchase', 'refund', 'cashback'])
@@ -1431,6 +1436,22 @@ function Dashboard({ session }: { session: Session }) {
   const recentSpendTotal = recentPurchases.reduce((sum, transaction) => sum + Math.abs(Number(transaction.amount_usd)), 0)
   const recentRefundTotal = recentRefunds.reduce((sum, transaction) => sum + Math.abs(Number(transaction.amount_usd)), 0)
   const recentCashbackTotal = recentCashback.reduce((sum, transaction) => sum + Math.abs(Number(transaction.amount_usd)), 0)
+  const recentCashbackEarnedTotal = recentPurchases.reduce((sum, transaction) => sum + usdCashbackEarned(transaction), 0)
+  const monthlyCardSummaries = spendMonths.slice(-2).reverse().map((month) => {
+    const importedRows = spendTransactions.filter((row) => row.occurred_at.startsWith(month) && selectedCardSources.includes(row.source))
+    const rows = importedRows.filter((row) => String(row.status).trim().toLowerCase() === 'cleared')
+    const purchases = rows.filter((row) => row.transaction_type === 'purchase')
+    return {
+      month,
+      label: new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }),
+      purchases: purchases.length,
+      through: importedRows.reduce((latest, row) => row.occurred_at > latest ? row.occurred_at : latest, ''),
+      spend: purchases.reduce((sum, row) => sum + Math.abs(Number(row.amount_usd)), 0),
+      refunds: rows.filter((row) => row.transaction_type === 'refund').reduce((sum, row) => sum + Math.abs(Number(row.amount_usd)), 0),
+      earned: purchases.reduce((sum, row) => sum + usdCashbackEarned(row), 0),
+      credited: rows.filter((row) => row.transaction_type === 'cashback').reduce((sum, row) => sum + Math.abs(Number(row.amount_usd)), 0),
+    }
+  })
   const filteredPositions = positions.filter((position) => {
     const query = search.toLowerCase()
     return [position.asset.symbol, position.asset.name, position.account.name, position.account.institution].some((value) => value.toLowerCase().includes(query))
@@ -1672,10 +1693,17 @@ function Dashboard({ session }: { session: Session }) {
 
                 <aside className={overviewPanelClass('spending', 'overview-spending')}>
                   <div className="panel-heading"><div><p className="eyebrow">CARD ACCOUNTS</p><h2>Balances &amp; activity</h2></div><div className="panel-heading-actions"><button className="panel-expand-button" onClick={() => setExpandedPanel(expandedPanel === 'spending' ? null : 'spending')} aria-label="Expand card activity">{expandedPanel === 'spending' ? <Minimize2 size={13} /> : <Maximize2 size={13} />}</button></div></div>
-                  <div className="month-selector"><button onClick={() => shiftSpendMonth(-1)} disabled={spendMonth <= minSpendMonth} aria-label="Previous month"><ChevronLeft size={13} /></button><strong>{selectedMonthLabel}</strong><button onClick={() => shiftSpendMonth(1)} disabled={spendMonth >= maxSpendMonth} aria-label="Next month"><ChevronRight size={13} /></button></div>
+                  <div className="month-selector"><button onClick={() => shiftSpendMonth(-1)} disabled={spendMonth <= minSpendMonth} aria-label="Previous month"><ChevronLeft size={13} /></button><button className="month-summary-trigger" onClick={() => cardMonthDialogRef.current?.showModal()} title="View recent monthly totals" aria-label={`${selectedMonthLabel} · open monthly summaries`}>{selectedMonthLabel}<ChevronDown size={11} /></button><button onClick={() => shiftSpendMonth(1)} disabled={spendMonth >= maxSpendMonth} aria-label="Next month"><ChevronRight size={13} /></button></div>
+                  <dialog ref={cardMonthDialogRef} className="card-month-dialog" aria-labelledby="card-month-title" onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}>
+                    <header><div><h2 id="card-month-title">Monthly card activity</h2><p>{selectedCardSources.map((source) => source === 'ether.fi' ? 'Ether.fi' : source === 'kast' ? 'KAST' : 'Ethena').join(' · ') || 'No card sources selected'}</p></div><button onClick={() => cardMonthDialogRef.current?.close()} aria-label="Close monthly card activity"><X size={15} /></button></header>
+                    <p className="card-month-note">Cleared transactions only. Cashback earned is recorded on purchases; reward credits are separate imported events. They are shown separately to avoid counting the same reward twice. Each month reflects imported activity and may be incomplete.</p>
+                    <div className="card-month-scroll"><table><thead><tr><th>Month</th><th>Cleared spend</th><th>Refunds</th><th>Cashback earned</th><th>Credits recorded</th></tr></thead><tbody>{monthlyCardSummaries.map((row) => <tr key={row.month}><td><button className="card-month-select" aria-pressed={spendMonth === row.month} onClick={() => { setSpendMonth(row.month); cardMonthDialogRef.current?.close() }}>{row.label}</button><small>{row.purchases} purchases{row.through ? ` · through ${new Date(row.through).toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}` : ''}</small></td><td>{formatMoneyCents(row.spend)}</td><td>{formatMoneyCents(row.refunds)}</td><td className="value-positive">{formatMoneyCents(row.earned)}</td><td className="value-positive">{formatMoneyCents(row.credited)}</td></tr>)}</tbody></table></div>
+                    {!monthlyCardSummaries.length && <p className="card-month-note">No imported card activity yet.</p>}
+                    <p className="card-month-note">Choose a month to view its transactions. Amounts follow the card source filters. Cashback earned includes only rewards reported in USD.</p>
+                  </dialog>
                   <div className="source-toggles">{[{ key: 'ether.fi', label: 'Ether.fi' }, { key: 'kast', label: 'KAST' }, { key: 'ethena', label: 'Ethena' }].map((source) => <label key={source.key}><input type="checkbox" checked={selectedCardSources.includes(source.key)} onChange={() => toggleCardSource(source.key)} /><span>{source.label}</span></label>)}</div>
                   <div className="activity-type-toggles">{[{ key: 'purchase', label: 'Transactions' }, { key: 'refund', label: 'Refunds' }, { key: 'cashback', label: 'Cashback' }].map((type) => <label key={type.key}><input type="checkbox" checked={selectedActivityTypes.includes(type.key)} onChange={() => toggleActivityType(type.key)} /><span>{type.label}</span></label>)}</div>
-                  <div className="card-activity-summary"><div><span>Current balance</span><strong>{formatMoneyCents(cardBalanceTotal)}</strong></div><div><span>Cleared spend</span><strong>{formatMoneyCents(recentSpendTotal)}</strong></div><div><span>Refunds</span><strong className="value-positive">+{formatMoneyCents(recentRefundTotal)}</strong></div><div><span>Cashback</span><strong className="value-positive">+{formatMoneyCents(recentCashbackTotal)}</strong></div></div>
+                  <div className="card-activity-summary"><div><span>Current balance</span><strong>{formatMoneyCents(cardBalanceTotal)}</strong></div><div><span>Cleared spend</span><strong>{formatMoneyCents(recentSpendTotal)}</strong></div><div><span>Refunds</span><strong className="value-positive">+{formatMoneyCents(recentRefundTotal)}</strong></div><div><span title="USD cashback recorded on cleared purchases; separate reward credits are shown below and are not added again">Cashback earned</span><strong className="value-positive">+{formatMoneyCents(recentCashbackEarnedTotal)}</strong><small>Credits recorded +{formatMoneyCents(recentCashbackTotal)}</small></div></div>
                   <div className="spend-section"><div className="spend-section-title"><span>Balances</span><small>{cardBalances.length}</small></div><div className="balance-list">{cardBalances.map((position) => <div key={position.id}><span><strong>{position.asset.symbol}</strong><small>{formatAmount(Number(position.quantity))} units · {position.account.name} · as of {new Date(position.as_of).toLocaleDateString()}</small></span><b>{formatMoney(Number(position.value_usd))}</b></div>)}</div></div>
                   <div className="spend-section activity-section unified-activity"><div className="spend-section-title"><span>Transaction events</span><small>{visibleCardActivity.length}</small></div><div className="recent-spend-list">{visibleCardActivity.map((transaction) => {
                     const cashback = spendCashback(transaction)
