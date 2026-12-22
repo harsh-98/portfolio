@@ -5,8 +5,11 @@ Consumes saved read-only provider responses; never writes holdings or transactio
 import argparse, datetime as dt, json, os, re, urllib.parse, urllib.request
 from pathlib import Path
 from decimal import Decimal as D
-p=argparse.ArgumentParser();p.add_argument('--scan-dir',required=True);p.add_argument('--key-file',required=True);p.add_argument('--explorer-registry');args=p.parse_args();folder=Path(args.scan_dir)
-raw=json.loads((folder/'rabby.json').read_text());assert len(raw['responses'])==15 and not raw['errors'],'Incomplete provider scan'
+p=argparse.ArgumentParser();p.add_argument('--scan-dir',required=True);p.add_argument('--key-file',required=True);p.add_argument('--explorer-registry');p.add_argument('--prepare-only',action='store_true');args=p.parse_args();folder=Path(args.scan_dir)
+raw=json.loads((folder/'rabby.json').read_text());assert raw.get('finished_at') and not raw['errors'],'Incomplete provider scan'
+required={(w,k) for w in raw['wallets'] for k in ['tokens','protocols']}
+actual=[(r['wallet'],r['kind']) for r in raw['responses'] if r['kind'] in ['tokens','protocols']]
+assert len(actual)==len(required) and set(actual)==required,'Incomplete or duplicate wallet coverage'
 chains=json.loads((folder/'chains.json').read_text());bychain={c['id']:c for c in chains};wallets=raw['wallets'];assert len(wallets)==5
 now=dt.datetime.now(dt.timezone.utc).isoformat();registry=json.loads(Path(args.explorer_registry).read_text()) if args.explorer_registry else {}
 explorers={1:'https://etherscan.io',10:'https://optimistic.etherscan.io',56:'https://bscscan.com',137:'https://polygonscan.com',8453:'https://basescan.org',999:'https://hyperevmscan.io',9745:'https://plasmascan.to',59144:'https://lineascan.build',534352:'https://scrollscan.com',7560:'https://cyberscan.co',1101:'https://zkevm.polygonscan.com',7000:'https://zetascan.com'}
@@ -73,7 +76,18 @@ if (folder/'wallet-balance-checks.json').exists():
  for check in json.loads((folder/'wallet-balance-checks.json').read_text()):
   if check.get('error'):continue
   row=next((r for r in rows if r['id']==check['id']),None)
-  if row:row.update(quantity=check['quantity'],value_usd=check['value_usd'],status='wallet_checked',balance_at=check['checked_at'],source='Current public RPC balance; indexer price')
+  if row:row.update(quantity=check['quantity'],value_usd=float(D(check['quantity']))*float(row['price_usd']),status='wallet_checked',balance_at=check['checked_at'],source='Current public RPC balance; indexer price')
+# Replace the redeemed beHYPE index entry with its independently checked queue claim.
+queue_file=folder/'behype-withdrawal-state.json'
+if queue_file.exists():
+ q=json.loads(queue_file.read_text());encoded=q['results']['getWithdrawalQueue(uint256)'][2:]
+ assert len(encoded)==256,'Invalid withdrawal queue response'
+ words=[encoded[i:i+64] for i in range(0,256,64)];wallet='0x'+words[0][-40:];amount=D(int(words[2],16))/D(10)**18;claimed=bool(int(words[3],16));claimable=bool(int(q['results']['canClaimWithdrawal(uint256)'],16))
+ if q.get('behype_wallet_balance_raw')==0:
+  rows=[r for r in rows if not (r['wallet'].lower()==wallet and r['chain_id']==999 and r['kind']=='protocol' and (r.get('contract') or '').lower() in ['0xd8fc8f0b03eba61f64d08b0bef69d80916e5dda9',q['contract'].lower()])]
+ if not claimed:
+  price=next(r['price_usd'] for r in rows if r['chain_id']==999 and r['symbol']=='HYPE' and r.get('price_usd'))
+  rows.append({'id':f'behype-withdrawal:{q["request_id"]}','symbol':'HYPE','name':f'beHYPE withdrawal #{q["request_id"]}','chain_id':999,'network':'HyperEVM','wallet':wallet,'contract':q['contract'],'quantity':str(amount),'value_usd':float(amount)*price,'price_usd':price,'kind':'protocol','protocol':'Hyperbeat','protocol_url':'https://app.hyperbeat.org/','locked':not claimable,'status':'withdrawal_claimable' if claimable else 'withdrawal_queued','balance_at':q['checked_at'],'source':'WithdrawManager queue and canClaimWithdrawal read on-chain','explorer':explorers[999]})
 notices=[
  {'network':'Silicon','chain_id':2355,'status':'Closing','deadline':'31 Dec 2026, 03:00 UTC','note':'Withdrawal support ends; network and explorer shut down afterwards.','source_url':'https://silicon.network/','action_url':'https://silicon.network/'},
  {'network':'Neon EVM','chain_id':245022934,'status':'Wind-down','deadline':'Before 31 Dec 2026','note':'Complete withdrawals/migration to Solana. Official notice does not specify a cutoff hour.','source_url':'https://neonevm.org/','action_url':'https://docs.neonevm.org/docs/token_transferring/neonpass_withdrawal/'},
@@ -94,6 +108,8 @@ for r in rows:
 rows.sort(key=lambda r:(not r['closing_network'],-r['value_usd']))
 doc={'version':2,'scope':'Networks other than Ethereum and Arbitrum','fetched_at':raw['finished_at'],'completed_at':now,'source':'Rabby public index + official recovery APIs/RPC','networks':list(network_meta.values()),'wallet_count':len(wallets),'indexed_network_count':len([c for c in chains if c['id'] not in ['eth','arb']]),'rows':rows,'rpc_checked':sum(r['status'] in ['wallet_checked','unclaimed_flag'] for r in rows),'holdings_changed':False,'notices':notices,'debank_status':'Wallet endpoint returned HTTP 403. No DeBank wallet holdings were obtained; only its chain registry was accessible.','coverage_notes':['Five configured EVM wallets; Ethereum and Arbitrum excluded by network, not by token.','Cached token coverage is not an exhaustive unpriced/spam-token inventory.','Silicon, Neon, Lisk and ZetaChain balances remain unknown where RPC/indexer access failed.','Binance and Hyperliquid trading accounts and non-EVM wallets are not covered by this EVM network scan.','Reward/protocol estimates are not confirmation that a withdrawal transaction will succeed.']}
 (folder/'collection.json').write_text(json.dumps(doc,indent=2))
+if args.prepare_only:
+ print(json.dumps({'prepared':True,'positions':len(rows)}));raise SystemExit(0)
 config={}
 for line in Path(args.key_file).read_text().splitlines():
  m=re.fullmatch(r'(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)',line.strip())
